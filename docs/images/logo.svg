@@ -1,0 +1,108 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024">
+  <defs>
+    <clipPath id="squircle-clip">
+      <rect x="24" y="24" width="976" height="976" rx="220" />
+    </clipPath>
+
+    <linearGradient id="cyan-optics" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#38bdf8" />
+      <stop offset="100%" stop-color="#0284c7" />
+    </linearGradient>
+
+    <linearGradient id="mint-shield" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#34d399" />
+      <stop offset="100%" stop-color="#059669" />
+    </linearGradient>
+
+    <filter id="subtle-shadow" x="-10%" y="-10%" width="120%" height="120%">
+      <feDropShadow dx="0" dy="10" stdDeviation="14" flood-color="#0b1120" flood-opacity="0.14" />
+    </filter>
+  </defs>
+
+  <!-- Luxury White Squircle Container -->
+  <rect x="24" y="24" width="976" height="976" rx="220" fill="#ffffff" stroke="#e2e8f0" stroke-width="6" />
+
+  <g clip-path="url(#squircle-clip)">
+    <g transform="translate(512, 512)" filter="url(#subtle-shadow)">
+
+      <!-- Hexagonal Architectural Gateway -->
+      <polygon
+        points="0,-390 338,-195 338,195 0,390 -338,195 -338,-195"
+        fill="none"
+        stroke="#0f172a"
+        stroke-width="38"
+        stroke-linejoin="round"
+      />
+      <polygon
+        points="0,-352 305,-176 305,176 0,352 -305,176 -305,-176"
+        fill="none"
+        stroke="#38bdf8"
+        stroke-width="4"
+        opacity="0.45"
+        stroke-dasharray="16, 12"
+      />
+
+      <!-- Watertight Solid Base Silhouette (Distinct Owl Head + Ear Tufts + Wide Wings + Tail) -->
+      <path
+        d="M 0,-212 L 86,-228 L 178,-302 L 182,-162 L 166,-44 L 266,46 L 236,204 L 114,274 L 0,334 L -114,274 L -236,204 L -266,46 L -166,-44 L -182,-162 L -178,-302 L -86,-228 Z"
+        fill="#0b1120"
+      />
+
+      <!-- Crown & Swept Ear Tufts -->
+      <polygon points="0,-212 86,-228 48,-144 0,-118" fill="#1e293b" />
+      <polygon points="0,-212 -86,-228 -48,-144 0,-118" fill="#0f172a" />
+      <polygon points="86,-228 178,-302 182,-162 126,-132" fill="#475569" />
+      <polygon points="-86,-228 -178,-302 -182,-162 -126,-132" fill="#334155" />
+      <polygon points="86,-228 126,-132 48,-144" fill="#334155" />
+      <polygon points="-86,-228 -126,-132 -48,-144" fill="#1e293b" />
+
+      <!-- Facial Discs -->
+      <polygon points="48,-144 126,-132 182,-162 166,-44 120,-6 14,-34" fill="#334155" />
+      <polygon points="-48,-144 -126,-132 -182,-162 -166,-44 -120,-6 -14,-34" fill="#1e293b" />
+
+      <!-- Deep V-Brow Ridge -->
+      <polygon points="0,-118 48,-144 152,-142 124,-114 22,-74 0,-46" fill="#64748b" />
+      <polygon points="0,-118 -48,-144 -152,-142 -124,-114 -22,-74 0,-46" fill="#475569" />
+
+      <!-- Recessed Eye Sockets -->
+      <polygon points="22,-80 124,-114 142,-66 40,-34" fill="#0b1120" />
+      <polygon points="-22,-80 -124,-114 -142,-66 -40,-34" fill="#0b1120" />
+
+      <!-- Almond Cyan Optics -->
+      <polygon points="32,-78 118,-106 130,-68 46,-40" fill="url(#cyan-optics)" />
+      <polygon points="-32,-78 -118,-106 -130,-68 -46,-40" fill="url(#cyan-optics)" />
+
+      <!-- Vertical Predator Slit Pupils -->
+      <polygon points="74,-88 86,-92 86,-56 74,-52" fill="#0b1120" />
+      <polygon points="-74,-88 -86,-92 -86,-56 -74,-52" fill="#0b1120" />
+
+      <!-- Triangular Beak -->
+      <polygon points="0,-58 20,-34 0,12 -20,-34" fill="#cbd5e1" />
+      <polygon points="0,-58 20,-34 0,12" fill="#f8fafc" />
+
+      <!-- Collar / Chin Separation -->
+      <polygon points="0,12 14,-34 120,-6 166,-44 120,38 0,58" fill="#1e293b" />
+      <polygon points="0,12 -14,-34 -120,-6 -166,-44 -120,38 0,58" fill="#0f172a" />
+
+      <!-- Broad Folded Wings (Distinct from Chest) -->
+      <polygon points="166,-44 266,46 196,138 120,38" fill="#334155" />
+      <polygon points="-166,-44 -266,46 -196,138 -120,38" fill="#1e293b" />
+      <polygon points="266,46 236,204 114,274 196,138" fill="#1e293b" />
+      <polygon points="-266,46 -236,204 -114,274 -196,138" fill="#0f172a" />
+
+      <!-- Vertical Chest Shield & Feather Layers -->
+      <polygon points="0,58 120,38 196,138 114,274 0,256" fill="#475569" />
+      <polygon points="0,58 -120,38 -196,138 -114,274 0,256" fill="#334155" />
+
+      <!-- Subtle Vertical Crest Shield on Breast (Mint + Slate, vertical orientation) -->
+      <polygon points="0,78 52,102 36,184 0,224 -36,184 -52,102" fill="#0b1120" />
+      <polygon points="0,92 36,110 24,174 0,204 -24,174 -36,110" fill="url(#mint-shield)" />
+      <polygon points="0,92 36,110 24,174 0,204" fill="#34d399" opacity="0.85" />
+
+      <!-- Tail Plumage -->
+      <polygon points="0,256 114,274 0,334 -114,274" fill="#1e293b" />
+      <polygon points="0,256 48,274 0,334 -48,274" fill="#38bdf8" opacity="0.7" />
+
+    </g>
+  </g>
+</svg>
