@@ -155,9 +155,6 @@ export function deriveTriageRecommendation(params: {
   if (!params.ev.isPositiveEv && params.autoFlagNegativeEv) {
     return "RECOMMEND_CONCEDE";
   }
-  if (!params.ev.isPositiveEv) {
-    return "RECOMMEND_CONCEDE";
-  }
   if (params.mandatoryGatesPassed) {
     return "RECOMMEND_CONTEST";
   }
@@ -177,7 +174,10 @@ export function formatCents(cents: number, currency = "USD"): string {
 
 export function getEffectiveFeeCents(
   disputeCase: Pick<DisputeCase, "feeCents">,
-  policy: Pick<PolicyConfig, "defaultFeeCents">
+  policy: Pick<PolicyConfig, "defaultFeeCents" | "overrideCaseFeesWithDefault">
 ): number {
-  return disputeCase.feeCents > 0 ? disputeCase.feeCents : policy.defaultFeeCents;
+  if (policy.overrideCaseFeesWithDefault) {
+    return policy.defaultFeeCents;
+  }
+  return disputeCase.feeCents >= 0 ? disputeCase.feeCents : policy.defaultFeeCents;
 }

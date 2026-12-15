@@ -112,6 +112,7 @@ export type DisputeCase = z.infer<typeof DisputeCaseSchema>;
 export const PolicyConfigSchema = z.object({
   feeMode: FeeModeSchema.default("non_refundable_challenge_fee"),
   defaultFeeCents: z.number().int().min(0).max(25000).default(1500),
+  overrideCaseFeesWithDefault: z.boolean().default(false),
   requireDeviceOrIpForCe3: z.boolean().default(true),
   autoFlagNegativeEv: z.boolean().default(true),
   ce3MinPriorOrders: z.number().int().min(1).max(10).default(2),

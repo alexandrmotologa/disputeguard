@@ -75,6 +75,7 @@ interface WorkspaceContextValue {
   toggleMaskPii: () => void;
   attachLogsToCase: (caseId: string, rawLogs: string) => { ok: boolean; error?: string };
   importCases: (cases: DisputeCase[]) => { ok: boolean; error?: string };
+  addManualDisputeCase: (disputeCase: DisputeCase) => { ok: boolean; error?: string };
   applyRebuttalDraft: (caseId: string, draft: RebuttalDraft) => void;
   recordFinanceDecision: (
     caseId: string,
@@ -82,6 +83,7 @@ interface WorkspaceContextValue {
     signedBy: string,
     note: string
   ) => Promise<void>;
+  unlockFinanceDecision: (caseId: string) => Promise<void>;
   dispatchOutboxItem: (outboxId: string) => Promise<void>;
   resetWorkspace: () => Promise<void>;
   toasts: ToastNotice[];
@@ -296,9 +298,17 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
         ...workspace,
         activeCaseId: caseId,
       };
-      void persistWorkspace(next);
+      setWorkspace(next);
+      saveWorkspaceToLocal(next);
+      void fetch("/api/workspace", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ workspaceId, activeCaseId: caseId }),
+      }).catch(() => {
+        // Local storage already updated
+      });
     },
-    [workspace, persistWorkspace]
+    [workspace, workspaceId]
   );
 
   const updatePolicy = useCallback(
@@ -340,6 +350,14 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
 
   const attachLogsToCase = useCallback(
     (caseId: string, rawLogs: string): { ok: boolean; error?: string } => {
+      const targetCase = workspace.cases.find((c) => c.id === caseId);
+      if (targetCase?.financeSignoff) {
+        const msg =
+          "Dossier is locked by Finance sign-off. Unlock for re-evaluation before editing logs.";
+        pushToast({ tone: "warning", title: "Dossier locked", detail: msg });
+        return { ok: false, error: msg };
+      }
+
       try {
         assertNoPciLeak(rawLogs, "attached log bundle");
       } catch (err) {
@@ -349,10 +367,13 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
         return { ok: false, error: msg };
       }
 
+      const wasTruncated = rawLogs.length > 25000;
       const capped = rawLogs.slice(0, 25000);
       const now = new Date().toISOString();
       const nextCases = workspace.cases.map((c) =>
-        c.id === caseId ? { ...c, rawLogs: capped } : c
+        c.id === caseId
+          ? { ...c, rawLogs: capped, rebuttalDraft: null }
+          : c
       );
       const target = nextCases.find((c) => c.id === caseId);
       const next: DisputeGuardWorkspace = {
@@ -365,7 +386,49 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
             actor: "Forensic Analyst",
             action: "LOGS_ATTACHED",
             targetId: caseId,
-            detail: `Attached ${capped.length} log characters to ${target?.caseRef ?? caseId}.`,
+            detail: `Attached ${capped.length} log characters to ${target?.caseRef ?? caseId}; cleared stale rebuttal draft for re-verification.`,
+          },
+          ...workspace.auditLog.slice(0, 199),
+        ],
+      };
+      void persistWorkspace(next);
+      pushToast({
+        tone: wasTruncated ? "warning" : "success",
+        title: "Forensic logs indexed",
+        detail: wasTruncated
+          ? `Log text exceeded 25,000 characters and was truncated for ${target?.caseRef ?? caseId}. Recompile rebuttal to verify citations.`
+          : `Attached ${capped.length} characters to ${target?.caseRef ?? caseId}. Previous rebuttal draft cleared for re-verification.`,
+      });
+      return { ok: true };
+    },
+    [workspace, persistWorkspace, pushToast]
+  );
+
+  const addManualDisputeCase = useCallback(
+    (disputeCase: DisputeCase): { ok: boolean; error?: string } => {
+      try {
+        assertNoPciLeak(disputeCase.rawLogs, `case ${disputeCase.caseRef}`);
+        assertNoPciLeak(disputeCase.maskedPan, `case ${disputeCase.caseRef} card`);
+      } catch (err) {
+        const msg =
+          err instanceof Error ? err.message : "PCI safety check failed.";
+        pushToast({ tone: "error", title: "PCI guard blocked intake", detail: msg });
+        return { ok: false, error: msg };
+      }
+
+      const now = new Date().toISOString();
+      const next: DisputeGuardWorkspace = {
+        ...workspace,
+        activeCaseId: disputeCase.id,
+        cases: [disputeCase, ...workspace.cases].slice(0, 200),
+        auditLog: [
+          {
+            id: `audit-${Date.now()}`,
+            timestamp: now,
+            actor: "Forensic Analyst",
+            action: "CASE_CREATED",
+            targetId: disputeCase.id,
+            detail: `Created dispute ${disputeCase.caseRef} (${disputeCase.network} ${disputeCase.reasonCode}).`,
           },
           ...workspace.auditLog.slice(0, 199),
         ],
@@ -373,8 +436,8 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
       void persistWorkspace(next);
       pushToast({
         tone: "success",
-        title: "Forensic logs indexed",
-        detail: `Attached ${capped.length} characters to ${target?.caseRef ?? caseId}.`,
+        title: `Case ${disputeCase.caseRef} created`,
+        detail: "Evaluated EV and reason-code gates immediately.",
       });
       return { ok: true };
     },
@@ -466,6 +529,15 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
       const bundle = evaluatedCases.find((e) => e.disputeCase.id === caseId);
       if (!bundle) return;
 
+      if (decision === "contest" && bundle.sla.bucket === "EXPIRED") {
+        pushToast({
+          tone: "error",
+          title: "Evidence window closed",
+          detail: `${bundle.disputeCase.caseRef} SLA deadline has expired. Contesting is disabled; record a concession or audit note instead.`,
+        });
+        return;
+      }
+
       const now = new Date().toISOString();
       const dossierText = buildDossierExportText(
         bundle.disputeCase,
@@ -541,6 +613,41 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
       });
     },
     [evaluatedCases, workspace, persistWorkspace, pushToast]
+  );
+
+  const unlockFinanceDecision = useCallback(
+    async (caseId: string) => {
+      const target = workspace.cases.find((c) => c.id === caseId);
+      if (!target || !target.financeSignoff) return;
+
+      const now = new Date().toISOString();
+      const next: DisputeGuardWorkspace = {
+        ...workspace,
+        cases: workspace.cases.map((c) =>
+          c.id === caseId
+            ? { ...c, status: "open", decision: "pending", financeSignoff: null }
+            : c
+        ),
+        auditLog: [
+          {
+            id: `audit-${Date.now()}`,
+            timestamp: now,
+            actor: "Finance Controller",
+            action: "DOSSIER_UNLOCKED_FOR_REVIEW",
+            targetId: caseId,
+            detail: `Unlocked ${target.caseRef} for evidence re-evaluation (previous SHA-256 ${target.financeSignoff.dossierSha256.slice(0, 12)}).`,
+          },
+          ...workspace.auditLog.slice(0, 199),
+        ],
+      };
+      await persistWorkspace(next);
+      pushToast({
+        tone: "info",
+        title: `Unlocked ${target.caseRef}`,
+        detail: "Logs and rebuttal drafting are re-enabled; audit event recorded.",
+      });
+    },
+    [workspace, persistWorkspace, pushToast]
   );
 
   const dispatchOutboxItem = useCallback(
@@ -650,8 +757,10 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
     toggleMaskPii,
     attachLogsToCase,
     importCases,
+    addManualDisputeCase,
     applyRebuttalDraft,
     recordFinanceDecision,
+    unlockFinanceDecision,
     dispatchOutboxItem,
     resetWorkspace,
     toasts,

@@ -66,18 +66,22 @@ export default function CommandCenterPage() {
   const metrics = useMemo(() => {
     let openExposureCents = 0;
     let recoverableEvCents = 0;
-    let concededSavingsCents = 0;
+    let projectedNegEvSavingsCents = 0;
+    let realizedConcededSavingsCents = 0;
     let criticalCount = 0;
 
     for (const item of evaluatedCases) {
       if (item.disputeCase.status === "open") {
         openExposureCents += item.disputeCase.disputedAmountCents;
+        if (!item.ev.isPositiveEv) {
+          projectedNegEvSavingsCents += item.ev.concedeSavingsCents;
+        }
       }
       if (item.ev.isPositiveEv && item.disputeCase.decision !== "concede") {
         recoverableEvCents += item.ev.netEvCents;
       }
-      if (!item.ev.isPositiveEv || item.disputeCase.decision === "concede") {
-        concededSavingsCents += item.ev.concedeSavingsCents;
+      if (item.disputeCase.decision === "concede" || item.disputeCase.status === "conceded") {
+        realizedConcededSavingsCents += item.ev.concedeSavingsCents;
       }
       if (item.sla.bucket === "CRITICAL") {
         criticalCount += 1;
@@ -87,7 +91,8 @@ export default function CommandCenterPage() {
     return {
       openExposureCents,
       recoverableEvCents,
-      concededSavingsCents,
+      projectedNegEvSavingsCents,
+      realizedConcededSavingsCents,
       criticalCount,
     };
   }, [evaluatedCases]);
@@ -163,9 +168,15 @@ export default function CommandCenterPage() {
               </strong>
             </span>
             <span>
-              Avoided Fee Loss:{" "}
+              Projected Neg-EV Savings:{" "}
               <strong className="font-mono-tabular text-[#FBBF24]">
-                {formatCents(metrics.concededSavingsCents)}
+                {formatCents(metrics.projectedNegEvSavingsCents)}
+              </strong>
+            </span>
+            <span>
+              Realized Conceded Savings:{" "}
+              <strong className="font-mono-tabular text-[#CBD5E1]">
+                {formatCents(metrics.realizedConcededSavingsCents)}
               </strong>
             </span>
             <span>
@@ -352,7 +363,10 @@ export default function CommandCenterPage() {
               <div className="flex flex-wrap items-center gap-2 shrink-0">
                 <button
                   type="button"
-                  disabled={Boolean(busyLabel)}
+                  disabled={
+                    Boolean(busyLabel) ||
+                    active.disputeCase.decision === "concede"
+                  }
                   onClick={() =>
                     void recordFinanceDecision(
                       active.disputeCase.id,
@@ -361,13 +375,22 @@ export default function CommandCenterPage() {
                       "Conceded from Command Center EV triage."
                     )
                   }
-                  className="inline-flex items-center gap-1.5 rounded-md border border-[#FBBF24]/40 bg-[#FBBF24]/10 px-3 py-1.5 text-xs font-medium text-[#FDE68A] hover:bg-[#FBBF24]/20 whitespace-nowrap shrink-0 cursor-pointer"
+                  className="inline-flex items-center gap-1.5 rounded-md border border-[#FBBF24]/40 bg-[#FBBF24]/10 px-3 py-1.5 text-xs font-medium text-[#FDE68A] hover:bg-[#FBBF24]/20 disabled:opacity-50 whitespace-nowrap shrink-0 cursor-pointer"
                 >
                   <span>Concede (Save Fee)</span>
                 </button>
                 <button
                   type="button"
-                  disabled={Boolean(busyLabel)}
+                  disabled={
+                    Boolean(busyLabel) ||
+                    active.sla.bucket === "EXPIRED" ||
+                    active.disputeCase.decision === "contest"
+                  }
+                  title={
+                    active.sla.bucket === "EXPIRED"
+                      ? "Evidence deadline has expired"
+                      : undefined
+                  }
                   onClick={() =>
                     void recordFinanceDecision(
                       active.disputeCase.id,
@@ -376,10 +399,14 @@ export default function CommandCenterPage() {
                       "Contest authorized from Command Center."
                     )
                   }
-                  className="inline-flex items-center gap-1.5 rounded-md border border-[#34D399]/40 bg-[#34D399]/15 px-3 py-1.5 text-xs font-semibold text-[#6EE7B7] hover:bg-[#34D399]/25 whitespace-nowrap shrink-0 cursor-pointer"
+                  className="inline-flex items-center gap-1.5 rounded-md border border-[#34D399]/40 bg-[#34D399]/15 px-3 py-1.5 text-xs font-semibold text-[#6EE7B7] hover:bg-[#34D399]/25 disabled:opacity-50 whitespace-nowrap shrink-0 cursor-pointer"
                 >
                   <Lock className="h-3.5 w-3.5 shrink-0" strokeWidth={1.75} />
-                  <span>Contest &amp; Lock</span>
+                  <span>
+                    {active.sla.bucket === "EXPIRED"
+                      ? "Window Closed"
+                      : "Contest & Lock"}
+                  </span>
                 </button>
               </div>
             </div>
@@ -445,13 +472,20 @@ export default function CommandCenterPage() {
             {/* Interactive Win-Rate Sensitivity Control */}
             <div className="mt-4 rounded border border-[#1F2937] bg-[#0F172A] p-3">
               <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
-                <label
-                  htmlFor="ev-win-prob-slider"
-                  className="font-medium text-[#CBD5E1]"
-                >
-                  Win Probability Stress Test ({winProbPct}% vs verified{" "}
-                  {Math.round(active.assessment.verifiedWinProbability * 100)}%)
-                </label>
+                <div className="flex flex-wrap items-center gap-2">
+                  <label
+                    htmlFor="ev-win-prob-slider"
+                    className="font-medium text-[#CBD5E1]"
+                  >
+                    Win Probability Stress Test ({winProbPct}% vs verified{" "}
+                    {Math.round(active.assessment.verifiedWinProbability * 100)}%)
+                  </label>
+                  {simulatedWinProb !== null ? (
+                    <span className="rounded border border-[#38BDF8]/40 bg-[#38BDF8]/15 px-2 py-0.5 text-[11px] font-medium text-[#7DD3FC] whitespace-nowrap shrink-0">
+                      What-If Simulation Active
+                    </span>
+                  ) : null}
+                </div>
                 {simulatedWinProb !== null ? (
                   <button
                     type="button"

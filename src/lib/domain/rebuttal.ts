@@ -4,10 +4,23 @@ import { EvCalculationResult, formatCents } from "./ev-engine";
 
 const TOKEN_PATTERNS: RegExp[] = [
   /\b(?:(?:25[0-5]|2[0-4]\d|[01]?\d\d?)\.){3}(?:25[0-5]|2[0-4]\d|[01]?\d\d?)\b/g,
+  /(?<![a-zA-Z0-9:.])(?:[0-9a-fA-F]{0,4}:){2,7}[0-9a-fA-F]{0,4}(?![a-zA-Z0-9:.])/g,
+  /\bdfp_[a-zA-Z0-9_-]{4,64}\b/g,
+  /\b[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}\b/g,
   /\b\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?Z\b/g,
   /\b(?:1Z[0-9A-Z]{8,16}|TRK-[A-Z0-9-]{4,24}|FDX-[0-9]{6,14}|DHL-[0-9]{6,14})\b/gi,
   /\b(?:ORD|TXN|INV|CH|DP)-[A-Z0-9-]{3,24}\b/gi,
 ];
+
+function isLikelyIpv6(candidate: string): boolean {
+  if (!candidate.includes(":")) return false;
+  // Exclude HH:MM:SS time fragments (exactly 2 colons and no ::)
+  const colonCount = (candidate.match(/:/g) ?? []).length;
+  if (!candidate.includes("::") && colonCount < 7) return false;
+  if ((candidate.match(/::/g) ?? []).length > 1) return false;
+  const groups = candidate.split(":").filter((g) => g.length > 0);
+  return groups.length >= 2 && groups.every((g) => /^[0-9a-fA-F]{1,4}$/.test(g));
+}
 
 export function buildAllowedEvidenceCorpus(disputeCase: DisputeCase): string {
   const parts: string[] = [
@@ -40,12 +53,13 @@ export function buildAllowedEvidenceCorpus(disputeCase: DisputeCase): string {
 
 export function extractForensicTokens(text: string): string[] {
   const found = new Set<string>();
-  for (const pattern of TOKEN_PATTERNS) {
+  TOKEN_PATTERNS.forEach((pattern, idx) => {
     const matches = text.match(pattern) ?? [];
     for (const m of matches) {
+      if (idx === 1 && !isLikelyIpv6(m)) continue;
       found.add(m);
     }
-  }
+  });
   return Array.from(found);
 }
 

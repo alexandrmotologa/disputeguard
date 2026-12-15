@@ -7,6 +7,7 @@ import {
   loadWorkspaceFromSupabase,
   sanitizeWorkspaceId,
   saveWorkspaceToSupabase,
+  updateActiveCaseInSupabase,
 } from "@/lib/storage/supabase-server";
 import { DisputeGuardWorkspaceSchema } from "@/lib/storage/types";
 
@@ -15,6 +16,11 @@ export const dynamic = "force-dynamic";
 const SaveWorkspacePayloadSchema = z.object({
   workspaceId: z.string().min(1).max(64).optional(),
   workspace: DisputeGuardWorkspaceSchema,
+});
+
+const PatchActiveCaseSchema = z.object({
+  workspaceId: z.string().min(1).max(64).optional(),
+  activeCaseId: z.string().min(1).max(64),
 });
 
 export async function GET(req: NextRequest) {
@@ -106,6 +112,41 @@ export async function PUT(req: NextRequest) {
         saved: false,
         source: "local_fallback",
         error: err instanceof Error ? err.message : "Failed to save to Supabase.",
+      },
+      { status: 500 }
+    );
+  }
+}
+
+export async function PATCH(req: NextRequest) {
+  let body: unknown;
+  try {
+    body = await req.json();
+  } catch {
+    return NextResponse.json({ error: "Invalid JSON payload." }, { status: 400 });
+  }
+
+  const parsed = PatchActiveCaseSchema.safeParse(body);
+  if (!parsed.success) {
+    return NextResponse.json(
+      { error: "Invalid activeCaseId payload." },
+      { status: 400 }
+    );
+  }
+
+  const workspaceId = sanitizeWorkspaceId(parsed.data.workspaceId);
+  if (!isSupabaseConfigured()) {
+    return NextResponse.json({ updated: true, source: "local_only", workspaceId });
+  }
+
+  try {
+    await updateActiveCaseInSupabase(workspaceId, parsed.data.activeCaseId);
+    return NextResponse.json({ updated: true, source: "supabase", workspaceId });
+  } catch (err) {
+    return NextResponse.json(
+      {
+        updated: false,
+        error: err instanceof Error ? err.message : "Failed to update active case.",
       },
       { status: 500 }
     );

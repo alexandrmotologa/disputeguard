@@ -5,7 +5,13 @@ import {
   maskCardReference,
   scanForPciViolations,
 } from "@/lib/domain/pci-guard";
-import { parseDisputeUpload, parseRfc4180Csv } from "@/lib/domain/log-parser";
+import {
+  buildSampleCe3Csv,
+  parseDisputeUpload,
+  parseRfc4180Csv,
+} from "@/lib/domain/log-parser";
+import { evaluateCaseEvidence } from "@/lib/domain/ce3-verifier";
+import { createDefaultPolicy } from "@/lib/data/seed";
 import { neutralizeCsvCell } from "@/lib/utils/download";
 
 describe("PCI Guard & Log Ingestion", () => {
@@ -49,5 +55,20 @@ describe("PCI Guard & Log Ingestion", () => {
     expect(neutralizeCsvCell("=CMD()")).toBe("'=CMD()");
     expect(neutralizeCsvCell("+SUM(A1)")).toBe("'+SUM(A1)");
     expect(neutralizeCsvCell("DP-2026-8841")).toBe("DP-2026-8841");
+  });
+
+  it("parses multi-order CE 3.0 sample CSV and qualifies Visa 10.4", () => {
+    const csv = buildSampleCe3Csv(Date.parse("2026-12-15T12:00:00.000Z"));
+    const parsed = parseDisputeUpload("sample-ce3.csv", csv);
+    expect(parsed.kind).toBe("cases");
+    expect(parsed.cases).toHaveLength(2);
+    expect(parsed.cases![0].priorOrders).toHaveLength(2);
+
+    const assessment = evaluateCaseEvidence(
+      parsed.cases![0],
+      createDefaultPolicy()
+    );
+    expect(assessment.ce3Qualified).toBe(true);
+    expect(assessment.qualifyingCe3OrderCount).toBe(2);
   });
 });

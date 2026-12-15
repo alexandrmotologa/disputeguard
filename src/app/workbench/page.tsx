@@ -8,22 +8,346 @@ import {
   FileText,
   FileUp,
   Lock,
+  Plus,
   Printer,
   ShieldAlert,
   Sparkles,
+  Unlock,
   XCircle,
 } from "lucide-react";
 import { formatCents } from "@/lib/domain/ev-engine";
-import { extractLogTokens, parseDisputeUpload } from "@/lib/domain/log-parser";
+import {
+  buildSampleCe3Csv,
+  extractLogTokens,
+  parseDisputeUpload,
+} from "@/lib/domain/log-parser";
+import { maskCardReference } from "@/lib/domain/pci-guard";
 import { buildDossierExportText } from "@/lib/domain/rebuttal";
-import { triggerFileDownload } from "@/lib/utils/download";
+import {
+  CardNetwork,
+  DisputeCase,
+  DisputeCaseSchema,
+  ReasonCode,
+} from "@/lib/storage/types";
 import { useWorkspace } from "@/lib/storage/store";
+import { triggerFileDownload } from "@/lib/utils/download";
 import { ActionLoader } from "@/components/shared/ActionLoader";
 import {
   HitlBadge,
   RecommendationBadge,
   SlaBadge,
 } from "@/components/shared/HitlBadge";
+
+function NewDisputeForm({
+  defaultFeeCents,
+  onCreate,
+  onCancel,
+}: {
+  defaultFeeCents: number;
+  onCreate: (c: DisputeCase) => { ok: boolean; error?: string };
+  onCancel: () => void;
+}) {
+  const [caseRef, setCaseRef] = useState("DP-2026-9104");
+  const [network, setNetwork] = useState<CardNetwork>("Visa");
+  const [reasonCode, setReasonCode] = useState<ReasonCode>("10.4");
+  const [amountDollars, setAmountDollars] = useState("295.00");
+  const [customerName, setCustomerName] = useState("Jordan Hayes");
+  const [customerEmail, setCustomerEmail] = useState("j.hayes@acme-ops.io");
+  const [panInput, setPanInput] = useState("4242");
+  const [ipAddress, setIpAddress] = useState("198.51.100.88");
+  const [deviceFingerprint, setDeviceFingerprint] = useState("dfp_new_9104x");
+  const [includeCe3History, setIncludeCe3History] = useState(true);
+  const [formError, setFormError] = useState<string | null>(null);
+
+  const handleSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    setFormError(null);
+
+    const amountCents = Math.round(Number(amountDollars) * 100);
+    if (!Number.isFinite(amountCents) || amountCents <= 0) {
+      setFormError("Disputed amount must be greater than $0.00.");
+      return;
+    }
+
+    const nowMs = Date.now();
+    const orderIso = new Date(nowMs - 72 * 60 * 60 * 1000).toISOString();
+    const openedIso = new Date(nowMs - 12 * 60 * 60 * 1000).toISOString();
+    const deadlineIso = new Date(nowMs + 72 * 60 * 60 * 1000).toISOString();
+
+    const priorOrders =
+      includeCe3History && reasonCode === "10.4"
+        ? [
+            {
+              id: `po-${nowMs}-1`,
+              orderRef: "ORD-2025-9001",
+              settledAtUtc: new Date(
+                nowMs - 160 * 24 * 60 * 60 * 1000
+              ).toISOString(),
+              amountCents,
+              status: "settled" as const,
+              ipAddress,
+              deviceFingerprint,
+              customerEmail,
+              shippingAddress: "210 King St, Seattle, WA 98104",
+            },
+            {
+              id: `po-${nowMs}-2`,
+              orderRef: "ORD-2025-8411",
+              settledAtUtc: new Date(
+                nowMs - 245 * 24 * 60 * 60 * 1000
+              ).toISOString(),
+              amountCents,
+              status: "settled" as const,
+              ipAddress,
+              deviceFingerprint,
+              customerEmail,
+              shippingAddress: "210 King St, Seattle, WA 98104",
+            },
+          ]
+        : [];
+
+    const rawLogs = [
+      `[${orderIso}] CHECKOUT_AUTH case=${caseRef} ip=${ipAddress} device=${deviceFingerprint} email=${customerEmail}`,
+      ...priorOrders.map(
+        (po) =>
+          `[${po.settledAtUtc}] PRIOR_SETTLED order=${po.orderRef} ip=${po.ipAddress} device=${po.deviceFingerprint}`
+      ),
+    ].join("\n");
+
+    try {
+      // Pass panInput raw inside maskedPan first if user typed a full PAN so PCI guard catches it
+      const candidatePan =
+        panInput.replace(/\D/g, "").length > 4
+          ? panInput
+          : maskCardReference(panInput);
+
+      const newCase = DisputeCaseSchema.parse({
+        id: `manual-${nowMs}`,
+        caseRef: caseRef.trim() || `DP-${nowMs}`,
+        network,
+        reasonCode,
+        status: "open",
+        decision: "pending",
+        disputedAmountCents: amountCents,
+        currency: "USD",
+        feeCents: defaultFeeCents,
+        cogRecoveryCents: 0,
+        openedAtUtc: openedIso,
+        disputedOrderAtUtc: orderIso,
+        deadlineUtc: deadlineIso,
+        merchantDescriptor: "DISPUTEGUARD*MANUAL",
+        customerName: customerName.trim(),
+        customerEmail: customerEmail.trim(),
+        maskedPan: candidatePan,
+        ipAddress: ipAddress.trim(),
+        deviceFingerprint: deviceFingerprint.trim(),
+        shippingAddress: "210 King St, Seattle, WA 98104",
+        carrierTracking:
+          reasonCode === "13.1" || reasonCode === "4855"
+            ? "1Z999AA10199988877"
+            : null,
+        deliveredAtUtc:
+          reasonCode === "13.1" || reasonCode === "4855"
+            ? new Date(nowMs - 36 * 60 * 60 * 1000).toISOString()
+            : null,
+        termsAcceptedAtUtc:
+          reasonCode === "13.2" || reasonCode === "4853" ? orderIso : null,
+        cancellationEventAtUtc: null,
+        postBillingActivityCount:
+          reasonCode === "13.2" || reasonCode === "4853" ? 6 : 0,
+        threeDsStatus: "attempted",
+        avsMatch: true,
+        cvvMatch: true,
+        priorOrders,
+        rawLogs,
+        rebuttalDraft: null,
+        financeSignoff: null,
+      });
+
+      const res = onCreate(newCase);
+      if (!res.ok && res.error) {
+        setFormError(res.error);
+        return;
+      }
+      onCancel();
+    } catch (err) {
+      setFormError(
+        err instanceof Error ? err.message : "Invalid dispute fields."
+      );
+    }
+  };
+
+  return (
+    <form
+      onSubmit={handleSubmit}
+      className="no-print rounded-lg border border-[#38BDF8]/40 bg-[#111827] p-4 space-y-3"
+    >
+      <div className="flex items-center justify-between border-b border-[#1F2937] pb-2.5">
+        <h2 className="font-display text-sm font-semibold text-[#F1F5F9]">
+          Create Custom Dispute Case
+        </h2>
+        <button
+          type="button"
+          onClick={onCancel}
+          className="text-xs text-[#94A3B8] hover:text-[#F1F5F9] cursor-pointer"
+        >
+          Close
+        </button>
+      </div>
+
+      {formError ? (
+        <div
+          role="alert"
+          className="rounded border border-[#F87171]/50 bg-[#1F1215] px-3 py-2 text-xs text-[#FECACA]"
+        >
+          {formError}
+        </div>
+      ) : null}
+
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
+        <div>
+          <label htmlFor="new-case-ref" className="block text-xs text-[#CBD5E1]">
+            Case Reference
+          </label>
+          <input
+            id="new-case-ref"
+            type="text"
+            value={caseRef}
+            onChange={(e) => setCaseRef(e.target.value)}
+            required
+            className="mt-1 w-full rounded border border-[#64748B] bg-[#0B1120] px-2.5 py-1.5 font-mono-tabular text-xs text-[#F1F5F9]"
+          />
+        </div>
+        <div>
+          <label htmlFor="new-network" className="block text-xs text-[#CBD5E1]">
+            Network &amp; Reason
+          </label>
+          <div className="mt-1 flex gap-1.5">
+            <select
+              id="new-network"
+              value={network}
+              onChange={(e) => setNetwork(e.target.value as CardNetwork)}
+              className="w-1/2 rounded border border-[#64748B] bg-[#0B1120] px-2 py-1.5 text-xs text-[#F1F5F9]"
+            >
+              <option value="Visa">Visa</option>
+              <option value="Mastercard">Mastercard</option>
+            </select>
+            <select
+              aria-label="Reason Code"
+              value={reasonCode}
+              onChange={(e) => setReasonCode(e.target.value as ReasonCode)}
+              className="w-1/2 rounded border border-[#64748B] bg-[#0B1120] px-2 py-1.5 font-mono-tabular text-xs text-[#F1F5F9]"
+            >
+              <option value="10.4">10.4</option>
+              <option value="13.1">13.1</option>
+              <option value="13.2">13.2</option>
+              <option value="4837">4837</option>
+              <option value="4855">4855</option>
+              <option value="4853">4853</option>
+            </select>
+          </div>
+        </div>
+        <div>
+          <label htmlFor="new-amount" className="block text-xs text-[#CBD5E1]">
+            Amount (USD)
+          </label>
+          <input
+            id="new-amount"
+            type="number"
+            step="0.01"
+            min="0.01"
+            value={amountDollars}
+            onChange={(e) => setAmountDollars(e.target.value)}
+            required
+            className="mt-1 w-full rounded border border-[#64748B] bg-[#0B1120] px-2.5 py-1.5 font-mono-tabular text-xs text-[#F1F5F9]"
+          />
+        </div>
+        <div>
+          <label htmlFor="new-pan" className="block text-xs text-[#CBD5E1]">
+            Last 4 Digits (PCI Guarded)
+          </label>
+          <input
+            id="new-pan"
+            type="text"
+            value={panInput}
+            onChange={(e) => setPanInput(e.target.value)}
+            required
+            className="mt-1 w-full rounded border border-[#64748B] bg-[#0B1120] px-2.5 py-1.5 font-mono-tabular text-xs text-[#F1F5F9]"
+          />
+        </div>
+        <div>
+          <label htmlFor="new-name" className="block text-xs text-[#CBD5E1]">
+            Cardholder Name
+          </label>
+          <input
+            id="new-name"
+            type="text"
+            value={customerName}
+            onChange={(e) => setCustomerName(e.target.value)}
+            required
+            className="mt-1 w-full rounded border border-[#64748B] bg-[#0B1120] px-2.5 py-1.5 text-xs text-[#F1F5F9]"
+          />
+        </div>
+        <div>
+          <label htmlFor="new-email" className="block text-xs text-[#CBD5E1]">
+            Cardholder Email
+          </label>
+          <input
+            id="new-email"
+            type="email"
+            value={customerEmail}
+            onChange={(e) => setCustomerEmail(e.target.value)}
+            required
+            className="mt-1 w-full rounded border border-[#64748B] bg-[#0B1120] px-2.5 py-1.5 font-mono-tabular text-xs text-[#F1F5F9]"
+          />
+        </div>
+        <div>
+          <label htmlFor="new-ip" className="block text-xs text-[#CBD5E1]">
+            IP Address
+          </label>
+          <input
+            id="new-ip"
+            type="text"
+            value={ipAddress}
+            onChange={(e) => setIpAddress(e.target.value)}
+            className="mt-1 w-full rounded border border-[#64748B] bg-[#0B1120] px-2.5 py-1.5 font-mono-tabular text-xs text-[#F1F5F9]"
+          />
+        </div>
+        <div>
+          <label htmlFor="new-dfp" className="block text-xs text-[#CBD5E1]">
+            Device Fingerprint
+          </label>
+          <input
+            id="new-dfp"
+            type="text"
+            value={deviceFingerprint}
+            onChange={(e) => setDeviceFingerprint(e.target.value)}
+            className="mt-1 w-full rounded border border-[#64748B] bg-[#0B1120] px-2.5 py-1.5 font-mono-tabular text-xs text-[#F1F5F9]"
+          />
+        </div>
+      </div>
+
+      <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+        <label className="flex items-center gap-2 text-xs text-[#CBD5E1] cursor-pointer">
+          <input
+            type="checkbox"
+            checked={includeCe3History}
+            onChange={(e) => setIncludeCe3History(e.target.checked)}
+            className="h-4 w-4 rounded accent-[#38BDF8]"
+          />
+          <span>Attach 2 prior 120-365d settled orders for Visa 10.4 CE 3.0</span>
+        </label>
+
+        <button
+          type="submit"
+          className="rounded-md border border-[#34D399]/40 bg-[#34D399] px-4 py-1.5 text-xs font-semibold text-[#0B1120] hover:bg-[#6EE7B7] whitespace-nowrap shrink-0 cursor-pointer"
+        >
+          Add Dispute to Queue
+        </button>
+      </div>
+    </form>
+  );
+}
 
 export default function WorkbenchPage() {
   const {
@@ -32,9 +356,11 @@ export default function WorkbenchPage() {
     activeEvaluation,
     setActiveCaseId,
     importCases,
+    addManualDisputeCase,
     attachLogsToCase,
     applyRebuttalDraft,
     recordFinanceDecision,
+    unlockFinanceDecision,
     aiProvider,
     byokKey,
     pushToast,
@@ -47,10 +373,14 @@ export default function WorkbenchPage() {
   const [highlightedToken, setHighlightedToken] = useState<string>("");
   const [logDraft, setLogDraft] = useState<string>(disputeCase.rawLogs);
   const [editingLogs, setEditingLogs] = useState<boolean>(false);
+  const [showNewCaseForm, setShowNewCaseForm] = useState<boolean>(false);
   const [signedBy, setSignedBy] = useState<string>("Alexandr Motologa (FinOps)");
   const [signoffNote, setSignoffNote] = useState<string>("");
   const [pciError, setPciError] = useState<string | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
+
+  const isLocked = Boolean(disputeCase.financeSignoff);
+  const isExpired = sla.bucket === "EXPIRED";
 
   const tokens = useMemo(
     () => extractLogTokens(disputeCase.rawLogs),
@@ -111,6 +441,7 @@ export default function WorkbenchPage() {
   };
 
   const handleCompileRebuttal = async (modeOverride?: "deterministic") => {
+    if (isLocked) return;
     setBusyLabel(
       modeOverride === "deterministic"
         ? "Compiling deterministic bank rebuttal..."
@@ -173,6 +504,19 @@ export default function WorkbenchPage() {
       content,
       "text/markdown;charset=utf-8"
     );
+  };
+
+  const handleDownloadSampleCsv = () => {
+    triggerFileDownload(
+      "disputeguard-sample-ce3.csv",
+      buildSampleCe3Csv(),
+      "text/csv;charset=utf-8"
+    );
+    pushToast({
+      tone: "info",
+      title: "Sample CE 3.0 CSV downloaded",
+      detail: "Includes a $380 Visa 10.4 CE 3.0 case and a $12 negative-EV case.",
+    });
   };
 
   const renderHighlightedLogLine = (line: string, lineIdx: number) => {
@@ -273,6 +617,22 @@ export default function WorkbenchPage() {
           />
           <button
             type="button"
+            onClick={() => setShowNewCaseForm((prev) => !prev)}
+            className="inline-flex items-center gap-1.5 rounded-md border border-[#334155] bg-[#111827] px-3 py-2 text-xs font-medium text-[#F1F5F9] hover:border-[#38BDF8] whitespace-nowrap shrink-0 cursor-pointer"
+          >
+            <Plus className="h-3.5 w-3.5 shrink-0" strokeWidth={1.75} />
+            <span>New Dispute</span>
+          </button>
+          <button
+            type="button"
+            onClick={handleDownloadSampleCsv}
+            className="inline-flex items-center gap-1.5 rounded-md border border-[#334155] bg-[#111827] px-3 py-2 text-xs font-medium text-[#CBD5E1] hover:border-[#38BDF8] hover:text-[#F1F5F9] whitespace-nowrap shrink-0 cursor-pointer"
+          >
+            <Download className="h-3.5 w-3.5 shrink-0" strokeWidth={1.75} />
+            <span>Sample CE 3.0 CSV</span>
+          </button>
+          <button
+            type="button"
             disabled={Boolean(busyLabel)}
             onClick={() => fileInputRef.current?.click()}
             className="inline-flex items-center gap-1.5 rounded-md border border-[#334155] bg-[#111827] px-3 py-2 text-xs font-medium text-[#F1F5F9] hover:border-[#38BDF8] whitespace-nowrap shrink-0 cursor-pointer"
@@ -298,6 +658,18 @@ export default function WorkbenchPage() {
           </button>
         </div>
       </div>
+
+      {showNewCaseForm ? (
+        <NewDisputeForm
+          defaultFeeCents={workspace.policy.defaultFeeCents}
+          onCreate={(c) => {
+            const res = addManualDisputeCase(c);
+            if (res.ok) setLogDraft(c.rawLogs);
+            return res;
+          }}
+          onCancel={() => setShowNewCaseForm(false)}
+        />
+      ) : null}
 
       {pciError ? (
         <div
@@ -371,11 +743,17 @@ export default function WorkbenchPage() {
                 ) : null}
                 <button
                   type="button"
+                  disabled={isLocked}
+                  title={
+                    isLocked
+                      ? "Unlock dossier to modify attached logs"
+                      : undefined
+                  }
                   onClick={() => {
                     setLogDraft(disputeCase.rawLogs);
                     setEditingLogs((prev) => !prev);
                   }}
-                  className="rounded border border-[#334155] bg-[#0B1120] px-2.5 py-1 text-xs font-medium text-[#CBD5E1] hover:text-[#F1F5F9] whitespace-nowrap shrink-0 cursor-pointer"
+                  className="rounded border border-[#334155] bg-[#0B1120] px-2.5 py-1 text-xs font-medium text-[#CBD5E1] hover:text-[#F1F5F9] disabled:opacity-45 whitespace-nowrap shrink-0 cursor-pointer"
                 >
                   {editingLogs ? "Cancel Edit" : "Edit / Paste Logs"}
                 </button>
@@ -407,9 +785,12 @@ export default function WorkbenchPage() {
               ))}
             </div>
 
-            {editingLogs ? (
+            {editingLogs && !isLocked ? (
               <div className="mt-3 space-y-2">
-                <label htmlFor="raw-logs-textarea" className="block text-xs text-[#94A3B8]">
+                <label
+                  htmlFor="raw-logs-textarea"
+                  className="block text-xs text-[#94A3B8]"
+                >
                   Paste raw session, auth, or courier logs (max 25,000 chars; full card PANs and CVVs are blocked).
                 </label>
                 <textarea
@@ -454,7 +835,7 @@ export default function WorkbenchPage() {
               <div className="flex flex-wrap items-center gap-2">
                 <button
                   type="button"
-                  disabled={Boolean(busyLabel)}
+                  disabled={Boolean(busyLabel) || isLocked}
                   onClick={() => void handleCompileRebuttal("deterministic")}
                   className="rounded border border-[#334155] bg-[#0B1120] px-2.5 py-1.5 text-xs font-medium text-[#CBD5E1] hover:border-[#38BDF8] hover:text-[#F1F5F9] disabled:opacity-50 whitespace-nowrap shrink-0 cursor-pointer"
                 >
@@ -462,7 +843,7 @@ export default function WorkbenchPage() {
                 </button>
                 <button
                   type="button"
-                  disabled={Boolean(busyLabel)}
+                  disabled={Boolean(busyLabel) || isLocked}
                   onClick={() => void handleCompileRebuttal()}
                   className="inline-flex items-center gap-1.5 rounded border border-[#38BDF8]/40 bg-[#38BDF8]/15 px-3 py-1.5 text-xs font-semibold text-[#7DD3FC] hover:bg-[#38BDF8]/25 disabled:opacity-50 whitespace-nowrap shrink-0 cursor-pointer"
                 >
@@ -564,6 +945,18 @@ export default function WorkbenchPage() {
               </div>
             ) : null}
 
+            {isExpired ? (
+              <div className="mt-3 flex items-start gap-2 rounded border border-[#F87171]/40 bg-[#1F1215] p-3 text-xs text-[#FECACA]">
+                <AlertCircle
+                  className="mt-0.5 h-4 w-4 shrink-0 text-[#F87171]"
+                  strokeWidth={1.75}
+                />
+                <span>
+                  Network submission window closed ({disputeCase.deadlineUtc}). Contesting is disabled; you may still log an internal concession record.
+                </span>
+              </div>
+            ) : null}
+
             <div className="no-print mt-3 space-y-3">
               <div>
                 <label
@@ -575,9 +968,10 @@ export default function WorkbenchPage() {
                 <input
                   id="signoff-actor"
                   type="text"
+                  disabled={isLocked}
                   value={signedBy}
                   onChange={(e) => setSignedBy(e.target.value)}
-                  className="mt-1 w-full rounded border border-[#64748B] bg-[#0B1120] px-3 py-2 text-xs text-[#F1F5F9] focus:border-[#38BDF8] focus:outline-none"
+                  className="mt-1 w-full rounded border border-[#64748B] bg-[#0B1120] px-3 py-2 text-xs text-[#F1F5F9] disabled:opacity-60 focus:border-[#38BDF8] focus:outline-none"
                 />
               </div>
 
@@ -591,60 +985,75 @@ export default function WorkbenchPage() {
                 <input
                   id="signoff-note"
                   type="text"
+                  disabled={isLocked}
                   value={signoffNote}
                   onChange={(e) => setSignoffNote(e.target.value)}
                   placeholder="Reason for contesting or conceding..."
-                  className="mt-1 w-full rounded border border-[#64748B] bg-[#0B1120] px-3 py-2 text-xs text-[#F1F5F9] placeholder:text-[#94A3B8] focus:border-[#38BDF8] focus:outline-none"
+                  className="mt-1 w-full rounded border border-[#64748B] bg-[#0B1120] px-3 py-2 text-xs text-[#F1F5F9] placeholder:text-[#94A3B8] disabled:opacity-60 focus:border-[#38BDF8] focus:outline-none"
                 />
               </div>
 
-              <div className="flex flex-wrap items-center gap-2 pt-1">
-                <button
-                  type="button"
-                  disabled={Boolean(busyLabel)}
-                  onClick={() =>
-                    void recordFinanceDecision(
-                      disputeCase.id,
-                      "contest",
-                      signedBy,
-                      signoffNote
-                    )
-                  }
-                  className="inline-flex items-center gap-1.5 rounded-md border border-[#34D399]/40 bg-[#34D399] px-3.5 py-2 text-xs font-semibold text-[#0B1120] hover:bg-[#6EE7B7] disabled:opacity-50 whitespace-nowrap shrink-0 cursor-pointer"
-                >
-                  <Lock className="h-3.5 w-3.5 shrink-0" strokeWidth={1.75} />
-                  <span>Contest &amp; Lock Dossier</span>
-                </button>
-                <button
-                  type="button"
-                  disabled={Boolean(busyLabel)}
-                  onClick={() =>
-                    void recordFinanceDecision(
-                      disputeCase.id,
-                      "concede",
-                      signedBy,
-                      signoffNote
-                    )
-                  }
-                  className="inline-flex items-center gap-1.5 rounded-md border border-[#FBBF24]/40 bg-[#FBBF24]/15 px-3.5 py-2 text-xs font-medium text-[#FDE68A] hover:bg-[#FBBF24]/25 disabled:opacity-50 whitespace-nowrap shrink-0 cursor-pointer"
-                >
-                  <span>Concede (Negative EV)</span>
-                </button>
-              </div>
+              {!isLocked ? (
+                <div className="flex flex-wrap items-center gap-2 pt-1">
+                  <button
+                    type="button"
+                    disabled={Boolean(busyLabel) || isExpired}
+                    onClick={() =>
+                      void recordFinanceDecision(
+                        disputeCase.id,
+                        "contest",
+                        signedBy,
+                        signoffNote
+                      )
+                    }
+                    className="inline-flex items-center gap-1.5 rounded-md border border-[#34D399]/40 bg-[#34D399] px-3.5 py-2 text-xs font-semibold text-[#0B1120] hover:bg-[#6EE7B7] disabled:opacity-50 whitespace-nowrap shrink-0 cursor-pointer"
+                  >
+                    <Lock className="h-3.5 w-3.5 shrink-0" strokeWidth={1.75} />
+                    <span>
+                      {isExpired ? "Window Closed" : "Contest & Lock Dossier"}
+                    </span>
+                  </button>
+                  <button
+                    type="button"
+                    disabled={Boolean(busyLabel)}
+                    onClick={() =>
+                      void recordFinanceDecision(
+                        disputeCase.id,
+                        "concede",
+                        signedBy,
+                        signoffNote
+                      )
+                    }
+                    className="inline-flex items-center gap-1.5 rounded-md border border-[#FBBF24]/40 bg-[#FBBF24]/15 px-3.5 py-2 text-xs font-medium text-[#FDE68A] hover:bg-[#FBBF24]/25 disabled:opacity-50 whitespace-nowrap shrink-0 cursor-pointer"
+                  >
+                    <span>Concede (Negative EV)</span>
+                  </button>
+                </div>
+              ) : null}
             </div>
 
             {disputeCase.financeSignoff ? (
-              <div className="mt-3 rounded border border-[#34D399]/30 bg-[#0B1120] p-3 text-xs">
-                <p className="font-semibold text-[#34D399]">
-                  Locked Decision: {disputeCase.financeSignoff.decision.toUpperCase()}
-                </p>
-                <p className="mt-1 text-[#CBD5E1]">
+              <div className="mt-3 rounded border border-[#34D399]/30 bg-[#0B1120] p-3 text-xs space-y-2">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <p className="font-semibold text-[#34D399]">
+                    Locked Decision: {disputeCase.financeSignoff.decision.toUpperCase()}
+                  </p>
+                  <button
+                    type="button"
+                    onClick={() => void unlockFinanceDecision(disputeCase.id)}
+                    className="no-print inline-flex items-center gap-1 rounded border border-[#334155] bg-[#111827] px-2.5 py-1 text-[11px] font-medium text-[#CBD5E1] hover:border-[#38BDF8] hover:text-[#F1F5F9] whitespace-nowrap shrink-0 cursor-pointer"
+                  >
+                    <Unlock className="h-3 w-3 shrink-0" strokeWidth={1.75} />
+                    <span>Unlock for Re-evaluation</span>
+                  </button>
+                </div>
+                <p className="text-[#CBD5E1]">
                   Signed by {disputeCase.financeSignoff.signedBy} at{" "}
                   <span className="font-mono-tabular">
                     {disputeCase.financeSignoff.signedAtUtc}
                   </span>
                 </p>
-                <p className="mt-1 font-mono-tabular text-[11px] text-[#94A3B8] break-all">
+                <p className="font-mono-tabular text-[11px] text-[#94A3B8] break-all">
                   Dossier SHA-256: {disputeCase.financeSignoff.dossierSha256}
                 </p>
               </div>

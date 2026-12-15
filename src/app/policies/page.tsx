@@ -4,56 +4,77 @@ import { useState } from "react";
 import { Download, FileJson, Printer, Save, Sliders } from "lucide-react";
 import { formatCents } from "@/lib/domain/ev-engine";
 import { buildDossierExportText } from "@/lib/domain/rebuttal";
-import { FeeMode } from "@/lib/storage/types";
+import { FeeMode, PolicyConfig } from "@/lib/storage/types";
 import { useWorkspace } from "@/lib/storage/store";
 import { formatCsvRow, triggerFileDownload } from "@/lib/utils/download";
 
-export default function PoliciesPage() {
-  const { workspace, evaluatedCases, activeEvaluation, updatePolicy, pushToast } =
-    useWorkspace();
-
-  const [feeMode, setFeeMode] = useState<FeeMode>(workspace.policy.feeMode);
+function PolicyRulesForm({
+  initialPolicy,
+  onSave,
+  onError,
+}: {
+  initialPolicy: PolicyConfig;
+  onSave: (patch: Partial<PolicyConfig>) => void;
+  onError: (title: string, detail: string) => void;
+}) {
+  const [feeMode, setFeeMode] = useState<FeeMode>(initialPolicy.feeMode);
   const [defaultFeeDollars, setDefaultFeeDollars] = useState<string>(
-    (workspace.policy.defaultFeeCents / 100).toFixed(2)
+    (initialPolicy.defaultFeeCents / 100).toFixed(2)
   );
+  const [overrideCaseFeesWithDefault, setOverrideCaseFeesWithDefault] =
+    useState<boolean>(initialPolicy.overrideCaseFeesWithDefault);
   const [requireDeviceOrIpForCe3, setRequireDeviceOrIpForCe3] =
-    useState<boolean>(workspace.policy.requireDeviceOrIpForCe3);
+    useState<boolean>(initialPolicy.requireDeviceOrIpForCe3);
   const [autoFlagNegativeEv, setAutoFlagNegativeEv] = useState<boolean>(
-    workspace.policy.autoFlagNegativeEv
+    initialPolicy.autoFlagNegativeEv
   );
   const [ce3MinDays, setCe3MinDays] = useState<number>(
-    workspace.policy.ce3MinDays
+    initialPolicy.ce3MinDays
   );
   const [ce3MaxDays, setCe3MaxDays] = useState<number>(
-    workspace.policy.ce3MaxDays
+    initialPolicy.ce3MaxDays
   );
   const [slaCriticalHours, setSlaCriticalHours] = useState<number>(
-    workspace.policy.slaCriticalHours
+    initialPolicy.slaCriticalHours
   );
   const [webhookUrl, setWebhookUrl] = useState<string>(
-    workspace.policy.webhookUrl
+    initialPolicy.webhookUrl
   );
 
   const handleSavePolicy = (e: React.FormEvent) => {
     e.preventDefault();
-    const parsedFeeCents = Math.max(
-      0,
-      Math.min(25000, Math.round(Number(defaultFeeDollars || 15) * 100))
-    );
+    const numericFee =
+      defaultFeeDollars.trim() === "" ? 15 : Number(defaultFeeDollars);
+    if (!Number.isFinite(numericFee) || numericFee < 0 || numericFee > 250) {
+      onError(
+        "Invalid representment fee",
+        "Default representment fee must be between $0.00 and $250.00."
+      );
+      return;
+    }
+    const parsedFeeCents = Math.round(numericFee * 100);
 
-    const trimmedUrl = webhookUrl.trim();
-    if (trimmedUrl && !trimmedUrl.startsWith("https://")) {
-      pushToast({
-        tone: "error",
-        title: "Invalid webhook URL",
-        detail: "Outbound webhook endpoints must use HTTPS.",
-      });
+    if (ce3MinDays > ce3MaxDays) {
+      onError(
+        "Invalid CE 3.0 window",
+        "Minimum prior order age (days) must be less than or equal to maximum age."
+      );
       return;
     }
 
-    updatePolicy({
+    const trimmedUrl = webhookUrl.trim();
+    if (trimmedUrl && !trimmedUrl.startsWith("https://")) {
+      onError(
+        "Invalid webhook URL",
+        "Outbound webhook endpoints must use HTTPS."
+      );
+      return;
+    }
+
+    onSave({
       feeMode,
       defaultFeeCents: parsedFeeCents,
+      overrideCaseFeesWithDefault,
       requireDeviceOrIpForCe3,
       autoFlagNegativeEv,
       ce3MinDays: Math.max(1, Math.min(365, ce3MinDays)),
@@ -62,6 +83,185 @@ export default function PoliciesPage() {
       webhookUrl: trimmedUrl,
     });
   };
+
+  return (
+    <form
+      onSubmit={handleSavePolicy}
+      className="no-print rounded-lg border border-[#1F2937] bg-[#111827] p-4 space-y-4"
+    >
+      <div className="flex items-center gap-2 border-b border-[#1F2937] pb-3">
+        <Sliders className="h-4 w-4 text-[#38BDF8]" strokeWidth={1.75} />
+        <h2 className="font-display text-sm font-semibold text-[#F1F5F9]">
+          Representment &amp; CE 3.0 Rules
+        </h2>
+      </div>
+
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+        <div>
+          <label
+            htmlFor="policy-fee-mode"
+            className="block text-xs font-medium text-[#CBD5E1]"
+          >
+            Processor Dispute Fee Model
+          </label>
+          <select
+            id="policy-fee-mode"
+            value={feeMode}
+            onChange={(e) => setFeeMode(e.target.value as FeeMode)}
+            className="mt-1.5 w-full rounded border border-[#64748B] bg-[#0B1120] px-3 py-2 text-xs text-[#F1F5F9] focus:border-[#38BDF8] focus:outline-none"
+          >
+            <option value="non_refundable_challenge_fee">
+              Non-refundable challenge fee
+            </option>
+            <option value="refunded_on_win">Refunded on win</option>
+          </select>
+        </div>
+
+        <div>
+          <label
+            htmlFor="policy-default-fee"
+            className="block text-xs font-medium text-[#CBD5E1]"
+          >
+            Default Representment Fee (USD)
+          </label>
+          <input
+            id="policy-default-fee"
+            type="number"
+            step="0.5"
+            min="0"
+            max="250"
+            value={defaultFeeDollars}
+            onChange={(e) => setDefaultFeeDollars(e.target.value)}
+            className="mt-1.5 w-full rounded border border-[#64748B] bg-[#0B1120] px-3 py-2 font-mono-tabular text-xs text-[#F1F5F9] focus:border-[#38BDF8] focus:outline-none"
+          />
+        </div>
+
+        <div>
+          <label
+            htmlFor="policy-ce3-min"
+            className="block text-xs font-medium text-[#CBD5E1]"
+          >
+            CE 3.0 Min Prior Age (Days)
+          </label>
+          <input
+            id="policy-ce3-min"
+            type="number"
+            min={1}
+            max={365}
+            value={ce3MinDays}
+            onChange={(e) => setCe3MinDays(Number(e.target.value))}
+            className="mt-1.5 w-full rounded border border-[#64748B] bg-[#0B1120] px-3 py-2 font-mono-tabular text-xs text-[#F1F5F9] focus:border-[#38BDF8] focus:outline-none"
+          />
+        </div>
+
+        <div>
+          <label
+            htmlFor="policy-ce3-max"
+            className="block text-xs font-medium text-[#CBD5E1]"
+          >
+            CE 3.0 Max Prior Age (Days)
+          </label>
+          <input
+            id="policy-ce3-max"
+            type="number"
+            min={120}
+            max={730}
+            value={ce3MaxDays}
+            onChange={(e) => setCe3MaxDays(Number(e.target.value))}
+            className="mt-1.5 w-full rounded border border-[#64748B] bg-[#0B1120] px-3 py-2 font-mono-tabular text-xs text-[#F1F5F9] focus:border-[#38BDF8] focus:outline-none"
+          />
+        </div>
+
+        <div>
+          <label
+            htmlFor="policy-sla-critical"
+            className="block text-xs font-medium text-[#CBD5E1]"
+          >
+            Critical SLA Alert Threshold (Hours)
+          </label>
+          <input
+            id="policy-sla-critical"
+            type="number"
+            min={1}
+            max={72}
+            value={slaCriticalHours}
+            onChange={(e) => setSlaCriticalHours(Number(e.target.value))}
+            className="mt-1.5 w-full rounded border border-[#64748B] bg-[#0B1120] px-3 py-2 font-mono-tabular text-xs text-[#F1F5F9] focus:border-[#38BDF8] focus:outline-none"
+          />
+        </div>
+
+        <div>
+          <label
+            htmlFor="policy-webhook-url"
+            className="block text-xs font-medium text-[#CBD5E1]"
+          >
+            Outbound Slack / Webhook URL (HTTPS)
+          </label>
+          <input
+            id="policy-webhook-url"
+            type="url"
+            value={webhookUrl}
+            onChange={(e) => setWebhookUrl(e.target.value)}
+            placeholder="https://hooks.slack.com/services/..."
+            className="mt-1.5 w-full rounded border border-[#64748B] bg-[#0B1120] px-3 py-2 font-mono-tabular text-xs text-[#F1F5F9] placeholder:text-[#94A3B8] focus:border-[#38BDF8] focus:outline-none"
+          />
+        </div>
+      </div>
+
+      <div className="space-y-2.5 pt-1">
+        <label className="flex items-center gap-2.5 text-xs text-[#CBD5E1] cursor-pointer">
+          <input
+            type="checkbox"
+            checked={overrideCaseFeesWithDefault}
+            onChange={(e) => setOverrideCaseFeesWithDefault(e.target.checked)}
+            className="h-4 w-4 rounded accent-[#38BDF8]"
+          />
+          <span>
+            Override per-case processor fees with this policy default fee across all active disputes
+          </span>
+        </label>
+
+        <label className="flex items-center gap-2.5 text-xs text-[#CBD5E1] cursor-pointer">
+          <input
+            type="checkbox"
+            checked={requireDeviceOrIpForCe3}
+            onChange={(e) => setRequireDeviceOrIpForCe3(e.target.checked)}
+            className="h-4 w-4 rounded accent-[#38BDF8]"
+          />
+          <span>
+            Enforce IP address or device fingerprint match on every qualifying CE 3.0 prior transaction
+          </span>
+        </label>
+
+        <label className="flex items-center gap-2.5 text-xs text-[#CBD5E1] cursor-pointer">
+          <input
+            type="checkbox"
+            checked={autoFlagNegativeEv}
+            onChange={(e) => setAutoFlagNegativeEv(e.target.checked)}
+            className="h-4 w-4 rounded accent-[#38BDF8]"
+          />
+          <span>
+            Automatically flag disputes with Net EV &lt;= 0 as Recommend Concede
+          </span>
+        </label>
+      </div>
+
+      <div className="flex justify-end pt-2">
+        <button
+          type="submit"
+          className="inline-flex items-center gap-1.5 rounded-md border border-[#38BDF8]/40 bg-[#38BDF8] px-4 py-2 text-xs font-semibold text-[#0B1120] hover:bg-[#7DD3FC] whitespace-nowrap shrink-0 cursor-pointer"
+        >
+          <Save className="h-3.5 w-3.5 shrink-0" strokeWidth={1.75} />
+          <span>Save Policy Rules</span>
+        </button>
+      </div>
+    </form>
+  );
+}
+
+export default function PoliciesPage() {
+  const { workspace, evaluatedCases, activeEvaluation, updatePolicy, pushToast } =
+    useWorkspace();
 
   const handleExportCsv = () => {
     const headers = [
@@ -122,6 +322,7 @@ export default function PoliciesPage() {
       policy: {
         feeMode: workspace.policy.feeMode,
         defaultFeeCents: workspace.policy.defaultFeeCents,
+        overrideCaseFeesWithDefault: workspace.policy.overrideCaseFeesWithDefault,
         requireDeviceOrIpForCe3: workspace.policy.requireDeviceOrIpForCe3,
       },
       disputes: evaluatedCases.map((item) => ({
@@ -192,165 +393,14 @@ export default function PoliciesPage() {
       </div>
 
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-[minmax(0,1fr)_380px]">
-        <form
-          onSubmit={handleSavePolicy}
-          className="no-print rounded-lg border border-[#1F2937] bg-[#111827] p-4 space-y-4"
-        >
-          <div className="flex items-center gap-2 border-b border-[#1F2937] pb-3">
-            <Sliders className="h-4 w-4 text-[#38BDF8]" strokeWidth={1.75} />
-            <h2 className="font-display text-sm font-semibold text-[#F1F5F9]">
-              Representment &amp; CE 3.0 Rules
-            </h2>
-          </div>
-
-          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-            <div>
-              <label
-                htmlFor="policy-fee-mode"
-                className="block text-xs font-medium text-[#CBD5E1]"
-              >
-                Processor Dispute Fee Model
-              </label>
-              <select
-                id="policy-fee-mode"
-                value={feeMode}
-                onChange={(e) => setFeeMode(e.target.value as FeeMode)}
-                className="mt-1.5 w-full rounded border border-[#64748B] bg-[#0B1120] px-3 py-2 text-xs text-[#F1F5F9] focus:border-[#38BDF8] focus:outline-none"
-              >
-                <option value="non_refundable_challenge_fee">
-                  Non-refundable challenge fee
-                </option>
-                <option value="refunded_on_win">Refunded on win</option>
-              </select>
-            </div>
-
-            <div>
-              <label
-                htmlFor="policy-default-fee"
-                className="block text-xs font-medium text-[#CBD5E1]"
-              >
-                Default Representment Fee (USD)
-              </label>
-              <input
-                id="policy-default-fee"
-                type="number"
-                step="0.5"
-                min="0"
-                max="250"
-                value={defaultFeeDollars}
-                onChange={(e) => setDefaultFeeDollars(e.target.value)}
-                className="mt-1.5 w-full rounded border border-[#64748B] bg-[#0B1120] px-3 py-2 font-mono-tabular text-xs text-[#F1F5F9] focus:border-[#38BDF8] focus:outline-none"
-              />
-            </div>
-
-            <div>
-              <label
-                htmlFor="policy-ce3-min"
-                className="block text-xs font-medium text-[#CBD5E1]"
-              >
-                CE 3.0 Min Prior Age (Days)
-              </label>
-              <input
-                id="policy-ce3-min"
-                type="number"
-                min={1}
-                max={365}
-                value={ce3MinDays}
-                onChange={(e) => setCe3MinDays(Number(e.target.value))}
-                className="mt-1.5 w-full rounded border border-[#64748B] bg-[#0B1120] px-3 py-2 font-mono-tabular text-xs text-[#F1F5F9] focus:border-[#38BDF8] focus:outline-none"
-              />
-            </div>
-
-            <div>
-              <label
-                htmlFor="policy-ce3-max"
-                className="block text-xs font-medium text-[#CBD5E1]"
-              >
-                CE 3.0 Max Prior Age (Days)
-              </label>
-              <input
-                id="policy-ce3-max"
-                type="number"
-                min={120}
-                max={730}
-                value={ce3MaxDays}
-                onChange={(e) => setCe3MaxDays(Number(e.target.value))}
-                className="mt-1.5 w-full rounded border border-[#64748B] bg-[#0B1120] px-3 py-2 font-mono-tabular text-xs text-[#F1F5F9] focus:border-[#38BDF8] focus:outline-none"
-              />
-            </div>
-
-            <div>
-              <label
-                htmlFor="policy-sla-critical"
-                className="block text-xs font-medium text-[#CBD5E1]"
-              >
-                Critical SLA Alert Threshold (Hours)
-              </label>
-              <input
-                id="policy-sla-critical"
-                type="number"
-                min={1}
-                max={72}
-                value={slaCriticalHours}
-                onChange={(e) => setSlaCriticalHours(Number(e.target.value))}
-                className="mt-1.5 w-full rounded border border-[#64748B] bg-[#0B1120] px-3 py-2 font-mono-tabular text-xs text-[#F1F5F9] focus:border-[#38BDF8] focus:outline-none"
-              />
-            </div>
-
-            <div>
-              <label
-                htmlFor="policy-webhook-url"
-                className="block text-xs font-medium text-[#CBD5E1]"
-              >
-                Outbound Slack / Webhook URL (HTTPS)
-              </label>
-              <input
-                id="policy-webhook-url"
-                type="url"
-                value={webhookUrl}
-                onChange={(e) => setWebhookUrl(e.target.value)}
-                placeholder="https://hooks.slack.com/services/..."
-                className="mt-1.5 w-full rounded border border-[#64748B] bg-[#0B1120] px-3 py-2 font-mono-tabular text-xs text-[#F1F5F9] placeholder:text-[#94A3B8] focus:border-[#38BDF8] focus:outline-none"
-              />
-            </div>
-          </div>
-
-          <div className="space-y-2.5 pt-1">
-            <label className="flex items-center gap-2.5 text-xs text-[#CBD5E1] cursor-pointer">
-              <input
-                type="checkbox"
-                checked={requireDeviceOrIpForCe3}
-                onChange={(e) => setRequireDeviceOrIpForCe3(e.target.checked)}
-                className="h-4 w-4 rounded accent-[#38BDF8]"
-              />
-              <span>
-                Enforce IP address or device fingerprint match on every qualifying CE 3.0 prior transaction
-              </span>
-            </label>
-
-            <label className="flex items-center gap-2.5 text-xs text-[#CBD5E1] cursor-pointer">
-              <input
-                type="checkbox"
-                checked={autoFlagNegativeEv}
-                onChange={(e) => setAutoFlagNegativeEv(e.target.checked)}
-                className="h-4 w-4 rounded accent-[#38BDF8]"
-              />
-              <span>
-                Automatically flag disputes with Net EV &lt;= 0 as RECOMMEND_CONCEDE
-              </span>
-            </label>
-          </div>
-
-          <div className="flex justify-end pt-2">
-            <button
-              type="submit"
-              className="inline-flex items-center gap-1.5 rounded-md border border-[#38BDF8]/40 bg-[#38BDF8] px-4 py-2 text-xs font-semibold text-[#0B1120] hover:bg-[#7DD3FC] whitespace-nowrap shrink-0 cursor-pointer"
-            >
-              <Save className="h-3.5 w-3.5 shrink-0" strokeWidth={1.75} />
-              <span>Save Policy Rules</span>
-            </button>
-          </div>
-        </form>
+        <PolicyRulesForm
+          key={JSON.stringify(workspace.policy)}
+          initialPolicy={workspace.policy}
+          onSave={updatePolicy}
+          onError={(title, detail) =>
+            pushToast({ tone: "error", title, detail })
+          }
+        />
 
         {/* Export Center */}
         <div className="no-print rounded-lg border border-[#1F2937] bg-[#111827] p-4 space-y-3">

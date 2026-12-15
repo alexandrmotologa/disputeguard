@@ -33,16 +33,21 @@ describe("Rebuttal Grounding & Verbatim Substring Verification", () => {
       provider: "gemini",
       headline: "Rebuttal for DP-2026-8841",
       narrative:
-        "Verified IP 198.51.100.44 and hallucinated IP 8.8.4.4 with fake tracking 1Z999FAKE123456 at 2026-01-01T00:00:00Z.",
+        "Verified IP 198.51.100.44 and hallucinated IP 8.8.4.4, fake IPv6 2001:db8:85a3::8a2e, fake device dfp_fake999, fake email attacker@evil.test, with fake tracking 1Z999FAKE123456 at 2026-01-01T00:00:00Z.",
       evidenceBulletPoints: ["Real order ORD-2025-4410", "Fake order ORD-9999-FAKE"],
     });
 
     expect(sanitized.verifiedTokens).toContain("198.51.100.44");
     expect(sanitized.verifiedTokens).toContain("ORD-2025-4410");
     expect(sanitized.unverifiedClaimsStripped).toContain("8.8.4.4");
+    expect(sanitized.unverifiedClaimsStripped).toContain("2001:db8:85a3::8a2e");
+    expect(sanitized.unverifiedClaimsStripped).toContain("dfp_fake999");
+    expect(sanitized.unverifiedClaimsStripped).toContain("attacker@evil.test");
     expect(sanitized.unverifiedClaimsStripped).toContain("1Z999FAKE123456");
     expect(sanitized.unverifiedClaimsStripped).toContain("ORD-9999-FAKE");
     expect(sanitized.narrative).not.toContain("8.8.4.4");
+    expect(sanitized.narrative).not.toContain("dfp_fake999");
+    expect(sanitized.narrative).not.toContain("attacker@evil.test");
     expect(sanitized.narrative).toContain("[UNVERIFIED_REDACTED]");
     expect(sanitized.confidenceLevel).toBe("low");
   });

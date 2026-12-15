@@ -349,3 +349,17 @@ export async function saveWorkspaceToSupabase(
 
   return workspace;
 }
+
+export async function updateActiveCaseInSupabase(
+  workspaceId: string,
+  activeCaseId: string
+): Promise<void> {
+  const id = sanitizeWorkspaceId(workspaceId);
+  await sbFetch(`disputeguard_workspaces?id=eq.${encodeURIComponent(id)}`, {
+    method: "PATCH",
+    body: JSON.stringify({
+      active_case_id: activeCaseId,
+      updated_at: new Date().toISOString(),
+    }),
+  });
+}

@@ -13,6 +13,7 @@ export function createDefaultPolicy(): PolicyConfig {
   return {
     feeMode: "non_refundable_challenge_fee",
     defaultFeeCents: 1500,
+    overrideCaseFeesWithDefault: false,
     requireDeviceOrIpForCe3: true,
     autoFlagNegativeEv: true,
     ce3MinPriorOrders: 2,

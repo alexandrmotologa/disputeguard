@@ -3,6 +3,7 @@ import {
   calculateRepresentmentEv,
   computeSlaStatus,
   deriveTriageRecommendation,
+  getEffectiveFeeCents,
 } from "@/lib/domain/ev-engine";
 import { createDefaultPolicy } from "@/lib/data/seed";
 
@@ -106,5 +107,45 @@ describe("Representment EV Engine", () => {
         autoFlagNegativeEv: true,
       })
     ).toBe("WINDOW_CLOSED");
+  });
+
+  it("applies overrideCaseFeesWithDefault and autoFlagNegativeEv toggle accurately", () => {
+    const policy = createDefaultPolicy();
+    expect(getEffectiveFeeCents({ feeCents: 2500 }, policy)).toBe(2500);
+    expect(
+      getEffectiveFeeCents(
+        { feeCents: 2500 },
+        { ...policy, defaultFeeCents: 1800, overrideCaseFeesWithDefault: true }
+      )
+    ).toBe(1800);
+    expect(getEffectiveFeeCents({ feeCents: 0 }, policy)).toBe(0);
+
+    const asOf = "2026-12-15T12:00:00.000Z";
+    const standard = computeSlaStatus("2026-12-20T12:00:00.000Z", policy, asOf);
+    const negEv = calculateRepresentmentEv({
+      disputedAmountCents: 1400,
+      feeCents: 1500,
+      cogRecoveryCents: 0,
+      winProbability: 0.88,
+      feeMode: "non_refundable_challenge_fee",
+    });
+
+    expect(
+      deriveTriageRecommendation({
+        sla: standard,
+        ev: negEv,
+        mandatoryGatesPassed: true,
+        autoFlagNegativeEv: true,
+      })
+    ).toBe("RECOMMEND_CONCEDE");
+
+    expect(
+      deriveTriageRecommendation({
+        sla: standard,
+        ev: negEv,
+        mandatoryGatesPassed: true,
+        autoFlagNegativeEv: false,
+      })
+    ).toBe("RECOMMEND_CONTEST");
   });
 });
