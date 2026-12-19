@@ -2,7 +2,7 @@
 
 > Chargeback compelling-evidence compiler, dispute EV calculator, and bank rebuttal dossier generator.
 > Target positioning: Applied AI Engineer, FinOps & Payments Automation Architect, Full-Stack Engineer.
-> Ecosystem synergy: Dedicated to incoming payment card disputes and Visa Compelling Evidence 3.0, maintaining 0% overlap with `reconcileai` (accounts payable 3-way matching), `claimguard` (LLM streaming claim-verification reverse proxy), `arautopilot` (B2B accounts receivable dunning), `expensepilot` (employee travel and receipt compliance), and `payrollguard` (pre-close payroll variance auditing).
+> Ecosystem synergy: Dedicated to incoming payment card disputes and Visa Compelling Evidence 3.0, maintaining 0% overlap with [reconcileai](https://github.com/alexandrmotologa/reconcileai) (accounts payable 3-way matching), [claimguard](https://github.com/alexandrmotologa/claimguard) (LLM streaming claim-verification reverse proxy), [arautopilot](https://github.com/alexandrmotologa/arautopilot) (B2B accounts receivable dunning), [expensepilot](https://github.com/alexandrmotologa/expensepilot) (employee travel and receipt compliance), and [payrollguard](https://github.com/alexandrmotologa/payrollguard) (pre-close payroll variance auditing).
 
 ## 1. Executive Summary and Strategic Positioning
 
@@ -12,13 +12,13 @@ Online merchants and SaaS businesses lose 40% to 60% of friendly-fraud chargebac
 2. **Negative-EV challenges:** Teams routinely spend manual hours fighting $12 to $20 disputes where non-refundable $15 to $25 representment fees make contesting mathematically unprofitable even at high win rates.
 3. **Scattered identity and delivery logs:** Proving cardholder match requires tying together order records, IP/device session logs, 2+ prior undisputed orders (Compelling Evidence 3.0), courier delivery tracking, and refund policy acceptance timestamps.
 
-### 1.2 Ecosystem Audit Across `B:\workgit` (0% Overlap)
-An audit across `B:\workgit` confirms zero functional overlap with existing repositories:
-- `reconcileai`: Performs 3-way supplier invoice, PO, and packing slip reconciliation for Accounts Payable.
-- `claimguard`: Acts as a real-time LLM semantic claim-verification reverse proxy.
-- `arautopilot`: Manages overdue B2B invoice collections, partial wire reconciliation, and P1-incident dunning holds.
-- `expensepilot`: Audits employee travel, per-diem allowances, and receipt policy compliance.
-- `payrollguard`: Executes pre-close payroll variance checks, IBAN collision detection, and pro-rata salary validation.
+### 1.2 Ecosystem Positioning (0% Overlap)
+Comparison against companion public repositories confirms zero functional overlap:
+- [reconcileai](https://github.com/alexandrmotologa/reconcileai): Performs 3-way supplier invoice, PO, and packing slip reconciliation for Accounts Payable.
+- [claimguard](https://github.com/alexandrmotologa/claimguard): Acts as a real-time LLM semantic claim-verification reverse proxy.
+- [arautopilot](https://github.com/alexandrmotologa/arautopilot): Manages overdue B2B invoice collections, partial wire reconciliation, and P1-incident dunning holds.
+- [expensepilot](https://github.com/alexandrmotologa/expensepilot): Audits employee travel, per-diem allowances, and receipt policy compliance.
+- [payrollguard](https://github.com/alexandrmotologa/payrollguard): Executes pre-close payroll variance checks, IBAN collision detection, and pro-rata salary validation.
 - `disputeguard` (this project): Automates **card network chargeback triage and rebuttal assembly**. It calculates exact representment Expected Value (EV) against processor dispute fees, enforces Visa Compelling Evidence 3.0 rules deterministically, extracts verbatim timestamps/IPs from uploaded transaction and courier logs, guards against raw PCI PAN leaks, and produces bank-ready A4 rebuttal dossiers upon Finance sign-off.
 
 ### 1.3 Portfolio and GitHub Positioning
@@ -60,8 +60,8 @@ An audit across `B:\workgit` confirms zero functional overlap with existing repo
              v                                                 v
 +-------------------------------+         +-----------------------------+
 |  Supabase Postgres + Outbox   |         |  Finance Gate & Bank Export |
-|  - testeazycode org (isolated |         |  - Contest / Concede Gate   |
-|    disputeguard_* tables+RLS) |         |  - A4 Bank Rebuttal Dossier |
+|  - Isolated disputeguard_*    |         |  - Contest / Concede Gate   |
+|    tables with RLS enabled    |         |  - A4 Bank Rebuttal Dossier |
 |  - Rate Limits & Audit Log    |         |  - Stripe/Adyen JSON Export |
 +-------------------------------+         +-----------------------------+
 ```
@@ -137,12 +137,12 @@ Relative to reference clock `asOfUtc` (live clock in browser, deterministic refe
 - **Design Genre & Palette:** Dark-Mode Forensic FinOps Console built natively on Obsidian Carbon (`#0B1120`), elevated Graphite panels (`#111827`), `1px` slate dividers (`#1F2937`), Ice Cyan primary accents (`#38BDF8`), Recovery Mint (`#34D399`), Negative-EV Amber (`#FBBF24`), and Critical SLA Coral (`#F87171`).
 - **Typography Pairing:** `Space Grotesk` tactical headers paired with `Inter` body controls and `JetBrains Mono` (`tabular-nums`) for cents, representment EV, IPv4 addresses, and UTC timestamps.
 - **UI Standards:** Clean English-only FinOps SaaS UI (`EN`), `tabular-nums` on all currency amounts, win rates, and UTC timestamps, `white-space: nowrap; flex-shrink: 0` on all buttons, pills, and SLA badges. Zero decorative eyebrow labels, zero thick left accent stripes, zero horizontal overflow from `320px` to `1920px`, WCAG 2.1 AA contrast and keyboard focus management.
-- **Persistence:** Isolated `disputeguard_*` tables inside `testeazycode` (`testeazycode-apps` / `sudzuehzbxdtnhyhgrxn`) with RLS secret gate + per-session workspace scoping and `localStorage` fallback.
+- **Persistence:** Isolated `disputeguard_*` tables in Supabase Postgres with RLS secret gate + per-session workspace scoping and `localStorage` fallback.
 
 ## 6. Directory Structure
 
 ```text
-B:\workgit\disputeguard\
+disputeguard/
 ├── src/
 │   ├── app/
 │   │   ├── page.tsx                         # Disputes Command Center (Inbox-to-Forensic Split View)
@@ -180,12 +180,12 @@ B:\workgit\disputeguard\
 
 ## 7. Implementation and Verification Roadmap
 
-1. **Phase 1: Ecosystem Audit, GitHub Setup & Docs**
-   - Confirm 0% overlap across `B:\workgit`, refine `MASTER_PLAN.md`, create public GitHub repo with About and 12 topics, add `LICENSE`, `.env.example`, `README.md`, and `docs/`. Register in portfolio (`In Development`).
+1. **Phase 1: Ecosystem Positioning, GitHub Setup & Docs**
+   - Confirm 0% overlap with companion repositories, refine `MASTER_PLAN.md`, create public GitHub repo with About and 12 topics, add `LICENSE`, `.env.example`, `README.md`, and `docs/`.
 2. **Phase 2: Representment EV, CE 3.0 Verifier, Log Parser & PCI Guard (`src/lib/domain/`, `tests/`)**
    - Build exact integer-cent EV calculations, CE 3.0 prior-order matching, Luhn full-PAN rejection guard, CSV/JSON/TXT log ingestion, and verbatim log citation verifier with full Vitest coverage.
 3. **Phase 3: Rebuttal API, Rate Limits & Persistence (`src/lib/ai/`, `src/lib/storage/`, `src/app/api/`)**
-   - Apply Supabase schema migration (`disputeguard_*` in `testeazycode-apps`), implement `/api/ai/draft-rebuttal` with Zod validation and deterministic template fallback, anti-SSRF webhooks, and workspace API.
+   - Apply Supabase schema migration (`disputeguard_*` tables in Supabase Postgres), implement `/api/ai/draft-rebuttal` with Zod validation and deterministic template fallback, anti-SSRF webhooks, and workspace API.
 4. **Phase 4: Forensic FinOps Console UI, Exports & Policies (`src/app/`, `src/components/`)**
    - Build all 4 routes with `ActionLoader`, toast feedback, split-pane log evidence highlighter, A4 rebuttal dossier print/export, processor JSON export, and RFC-4180 CSV export.
 5. **Phase 5: Audit, Accessibility & Deployment**

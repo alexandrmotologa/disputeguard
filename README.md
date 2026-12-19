@@ -30,13 +30,13 @@ DisputeGuard helps merchants and SaaS finance teams triage incoming card dispute
 
 ### Ecosystem Positioning (0% Overlap)
 
-Within the FinOps toolset in `B:\workgit`, each repository covers a distinct operational boundary:
+Within the FinOps toolset, each repository covers a distinct operational boundary:
 
-- `reconcileai`: Accounts Payable 3-way matching across supplier invoices, purchase orders, and packing slips.
-- `claimguard`: Real-time LLM semantic claim-verification reverse proxy.
-- `arautopilot`: Accounts Receivable overdue B2B invoice collections and P1-incident dunning holds.
-- `expensepilot`: Employee travel, per-diem, and receipt compliance checks.
-- `payrollguard`: Pre-close payroll variance auditing and IBAN collision checks.
+- [reconcileai](https://github.com/alexandrmotologa/reconcileai): Accounts Payable 3-way matching across supplier invoices, purchase orders, and packing slips.
+- [claimguard](https://github.com/alexandrmotologa/claimguard): Real-time LLM semantic claim-verification reverse proxy.
+- [arautopilot](https://github.com/alexandrmotologa/arautopilot): Accounts Receivable overdue B2B invoice collections and P1-incident dunning holds.
+- [expensepilot](https://github.com/alexandrmotologa/expensepilot): Employee travel, per-diem, and receipt compliance checks.
+- [payrollguard](https://github.com/alexandrmotologa/payrollguard): Pre-close payroll variance auditing and IBAN collision checks.
 - `disputeguard`: Card network chargeback triage, Visa CE 3.0 prior-order matching, representment EV calculation, and bank rebuttal export.
 
 ## Core Capabilities
